@@ -1,0 +1,54 @@
+<!doctype html><html lang="fr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Marché DJARAF</title><style>
+body{margin:0;background:#000;color:#fff;font-family:system-ui,sans-serif}main{max-width:700px;margin:auto;padding:12px}
+h1{color:#e0191e;font-size:1.4rem}input,select,textarea,button{box-sizing:border-box;width:100%;font:inherit;padding:11px;margin:4px 0;border-radius:12px;border:1px solid #444;background:#17171a;color:#fff}
+button,.b{background:#e0191e;border:0;font-weight:700}nav{display:flex;gap:4px}.c{background:#17171a;border-radius:14px;padding:12px;margin:10px 0;white-space:pre-wrap}
+.c img{width:100%;border-radius:10px}.b{display:inline-block;color:#fff;text-decoration:none;padding:9px 14px;border-radius:10px;margin:6px 6px 0 0}a{color:#fff}
+</style></head><body><main><a href="index.html">← Accueil DJARAF</a><h1>Marché DJARAF</h1>
+<nav><button data-v="m">Annonces</button><button data-v="p">Publier</button><button data-v="c">Compte</button><button data-v="a" id="na" hidden>Admin</button></nav>
+<p id="msg" role="status"></p><div id="v"></div></main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script><script src="config.js"></script><script>
+const $=i=>document.getElementById(i),V=$('v'),say=t=>$('msg').textContent=t||'';
+const CATS=['Immobilier','Mode et beauté','Informatique et technologie','Restauration','Transport','Formation et éducation','Emploi et recrutement','Électricité et plomberie','Commerce et vente','Communication et publicité','Photographie et audiovisuel','Services professionnels','Autres services'];
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+const inp=(n,ph,type='text')=>el('input',{name:n,placeholder:ph,type,required:true});
+const sel=(n,first)=>el('select',{name:n},...(first?[el('option',{value:'',textContent:first})]:[]),...CATS.map(c=>el('option',{textContent:c})));
+const btn=(t,f)=>el('button',{type:'button',textContent:t,onclick:f});
+const form=(label,fn,...k)=>el('form',{onsubmit:async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;try{await fn(Object.fromEntries(new FormData(e.target)))}catch(x){say('Erreur : '+x.message)}b.disabled=false}},...k,el('button',{textContent:label,type:'submit'}));
+const ok=r=>{if(r.error)throw r.error;return r.data};
+let db,me=null,view='m';
+function card(a){const t=a.phone.replace(/\D/g,''),w=t.length===9?'237'+t:t;
+const c=el('div',{className:'c'});if(a.photo)c.append(el('img',{src:a.photo,alt:a.title,loading:'lazy'}));
+c.append(el('b',{textContent:a.title}),`\n${a.price.toLocaleString('fr-FR')} FCFA · ${a.city} · ${a.category}\nPar ${a.seller||'?'}\n${a.description}\n`,
+el('a',{className:'b',href:'https://wa.me/'+w,textContent:'WhatsApp'}),el('a',{className:'b',href:'tel:'+t,textContent:'Appeler'}));return c}
+const pages={
+async m(){const q=el('input',{placeholder:'Rechercher'}),ci=el('input',{placeholder:'Ville'}),ca=sel('c','Toutes les catégories'),list=el('div');
+const ads=ok(await db.from('ads').select('*').eq('status','approved').order('created_at',{ascending:false}).limit(200));
+const draw=()=>{const r=ads.filter(a=>(a.title+a.description).toLowerCase().includes(q.value.toLowerCase())&&a.city.toLowerCase().includes(ci.value.toLowerCase())&&(!ca.value||a.category===ca.value));
+list.replaceChildren(...(r.length?r.map(a=>{const c=card(a);if(me)c.append(btn('Signaler',async()=>{const reason=prompt('Motif du signalement ?');if(reason){const x=await db.from('reports').insert({ad_id:a.id,reason});say(x.error?x.error.message:'Signalement envoyé')}}));return c}):['Aucune annonce.']))};
+q.oninput=ci.oninput=ca.onchange=draw;draw();return[q,ci,ca,list]},
+async p(){if(!me)return['Connectez-vous dans « Compte » pour publier.'];
+const fee=ok(await db.from('settings').select('fee').single()).fee;
+return[el('p',{textContent:`Frais : ${fee} FCFA. Envoyez-les par Orange Money au 657 264 503, puis indiquez la référence. L’annonce paraît après vérification.`}),
+form('Envoyer l’annonce',async d=>{const f=d.photo;delete d.photo;if(f&&f.size){const path=me.id+'/'+Date.now();ok(await db.storage.from('photos').upload(path,f,{contentType:f.type}));d.photo=db.storage.from('photos').getPublicUrl(path).data.publicUrl}
+ok(await db.from('ads').insert(d));say('Annonce reçue, en attente de validation.');go('c')},
+inp('title','Titre'),el('textarea',{name:'description',placeholder:'Description',required:true}),inp('price','Prix en FCFA','number'),inp('city','Ville et quartier'),inp('phone','Numéro WhatsApp','tel'),sel('category'),el('input',{name:'photo',type:'file',accept:'image/jpeg,image/png,image/webp'}),inp('payment_ref','Référence Orange Money'))]},
+async c(){if(!me)return[el('h3',{textContent:'Se connecter'}),form('Connexion',async d=>{ok(await db.auth.signInWithPassword(d));await load()},inp('email','E-mail','email'),inp('password','Mot de passe','password')),
+el('h3',{textContent:'Créer un compte'}),form('Inscription',async d=>{const r=ok(await db.auth.signUp({email:d.email,password:d.password,options:{data:{name:d.name,phone:d.phone}}}));if(r.session)await load();else say('Vérifiez votre e-mail puis connectez-vous.')},inp('name','Nom et prénom'),inp('phone','Téléphone','tel'),inp('email','E-mail','email'),inp('password','Mot de passe (8 caractères ou plus)','password'),el('small',{textContent:'Vos nom, téléphone et annonces servent à la mise en relation. Les annonces validées sont publiques.'}))];
+const mine=ok(await db.from('ads').select('*').eq('owner',me.id));const n=inp('name','Nom'),p=inp('phone','Téléphone');n.value=me.name||'';p.value=me.phone||'';
+return[form('Enregistrer mon profil',async d=>{ok(await db.from('profiles').update(d).eq('id',me.id));say('Profil enregistré');await load()},n,p),el('h3',{textContent:'Mes annonces'}),
+...mine.map(a=>{const c=card(a);c.append('\nStatut : '+({pending:'en attente',approved:'publiée',rejected:'refusée'})[a.status],btn('Supprimer',async()=>{if(confirm('Supprimer ?')){await db.from('ads').delete().eq('id',a.id);go('c')}}));return c}),
+btn('Se déconnecter',async()=>{await db.auth.signOut();await load()})]},
+async a(){const ads=ok(await db.from('ads').select('*').order('created_at',{ascending:false})),users=ok(await db.from('profiles').select('*')),reps=ok(await db.from('reports').select('*'));
+const set=async(t,v,id)=>{const r=await db.from(t).update(v).eq('id',id);if(r.error)say(r.error.message);else go('a')};
+return[el('div',{className:'c',textContent:`Utilisateurs : ${users.length}\nAnnonces : ${ads.length}\nRevenus confirmés : ${ads.filter(a=>a.paid).reduce((s,a)=>s+a.fee,0)} FCFA`}),
+form('Changer les frais',async d=>{await set('settings',d,1);say('Frais enregistrés')},inp('fee','Nouveaux frais (FCFA)','number')),
+el('p',{textContent:'Une annonce supprimée sort aussi du total des revenus.'}),
+...ads.map(a=>{const c=card(a);c.append(`\n${a.status} · réf. ${a.payment_ref} · ${a.fee} FCFA\n`+reps.filter(r=>r.ad_id===a.id).map(r=>'Signalement : '+r.reason+'\n').join(''),
+btn('Paiement reçu : publier',()=>set('ads',{paid:true,status:'approved'},a.id)),btn('Refuser / retirer',()=>set('ads',{status:'rejected'},a.id)));return c}),
+el('h3',{textContent:'Comptes'}),...users.map(u=>el('div',{className:'c'},`${u.name} · ${u.phone}`,btn(u.suspended?'Réactiver':'Suspendre',()=>set('profiles',{suspended:!u.suspended},u.id))))]}};
+async function go(v){view=v;V.replaceChildren('Chargement…');try{const k=await pages[v]();if(view===v)V.replaceChildren(...k)}catch(e){V.replaceChildren('Erreur : '+e.message)}}
+async function load(){const s=(await db.auth.getSession()).data.session;me=s?(await db.from('profiles').select('*').eq('id',s.user.id).single()).data:null;$('na').hidden=me?.role!=='admin';go(view)}
+document.querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{say();go(b.dataset.v)});
+if(!window.supabase||!SUPABASE_URL.startsWith('https'))say('Le marché n’est pas encore configuré, ou il n’y a pas de connexion.');else{db=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);load()}
+</script></body></html>
